@@ -126,6 +126,7 @@ export interface HojaCampoManual {
 }
 
 export type EstadoPagoRegistro = 'Efectivo' | 'Pagado' | 'Al crédito';
+export type FormaPagoDetalle = 'Efectivo' | 'Transacción bancaria';
 
 export interface PagoManoObra {
   id: string;
@@ -134,12 +135,19 @@ export interface PagoManoObra {
   fecha: string;
   monto: number;
   tipoMantenimiento: string;
+  trabajoRealizado?: string;
+  tiempoEstimado?: string;
   correlativoHC: string;
   modeloVehiculo: string;
   placa: string;
+  piloto?: string;
   numeroRuta: string;
   voucher: string;
   estadoPago: EstadoPagoRegistro;
+  formaPago?: FormaPagoDetalle;
+  fueCredito?: boolean;
+  fechaProximoPago?: string;
+  observaciones?: string;
   fechaPagoCancelado?: string;
   creadoEn: string;
   actualizadoEn: string;
@@ -151,6 +159,8 @@ export interface CompraRepuesto {
   numeroSecuencial: number;
   fecha: string;
   monto: number;
+  cantidad?: number;
+  costoUnitario?: number;
   nombreRepuesto: string;
   marcaProveedor: string;
   modeloVehiculo: string;
@@ -158,6 +168,9 @@ export interface CompraRepuesto {
   numeroRuta: string;
   voucher: string;
   estadoPago: EstadoPagoRegistro;
+  formaPago?: FormaPagoDetalle;
+  fueCredito?: boolean;
+  fechaProximoPago?: string;
   fechaPagoCancelado?: string;
   creadoEn: string;
   actualizadoEn: string;

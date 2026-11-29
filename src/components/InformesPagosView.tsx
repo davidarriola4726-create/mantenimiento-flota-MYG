@@ -20,6 +20,7 @@ import {
   PagoManoObra,
   CompraRepuesto,
   EstadoPagoRegistro,
+  FormaPagoDetalle,
   Vehiculo,
 } from '../types';
 import {
@@ -59,6 +60,7 @@ export const InformesPagosView: React.FC<InformesPagosViewProps> = ({
   const [confirmandoPagoPR, setConfirmandoPagoPR] = useState<CompraRepuesto | null>(null);
   const [voucherCancelacion, setVoucherCancelacion] = useState('');
   const [fechaCancelacion, setFechaCancelacion] = useState(hoyStr);
+  const [formaPagoCancelacion, setFormaPagoCancelacion] = useState<FormaPagoDetalle>('Transacción bancaria');
   const [guardandoModal, setGuardandoModal] = useState(false);
 
   // Listas base de cada uno de los 4 informes
@@ -174,12 +176,14 @@ export const InformesPagosView: React.FC<InformesPagosViewProps> = ({
     setConfirmandoPagoPM(reg);
     setVoucherCancelacion(reg.voucher || '');
     setFechaCancelacion(hoyStr);
+    setFormaPagoCancelacion(reg.formaPago || 'Transacción bancaria');
   };
 
   const abrirConfirmacionPagoPR = (reg: CompraRepuesto) => {
     setConfirmandoPagoPR(reg);
     setVoucherCancelacion(reg.voucher || '');
     setFechaCancelacion(hoyStr);
+    setFormaPagoCancelacion(reg.formaPago || 'Transacción bancaria');
   };
 
   const ejecutarMarcarPagadoPM = async (e: React.FormEvent) => {
@@ -190,6 +194,8 @@ export const InformesPagosView: React.FC<InformesPagosViewProps> = ({
       await updatePagoManoObra({
         ...confirmandoPagoPM,
         estadoPago: 'Pagado',
+        formaPago: formaPagoCancelacion,
+        fueCredito: true,
         voucher: voucherCancelacion.trim(),
         fechaPagoCancelado: fechaCancelacion || hoyStr,
       });
@@ -209,6 +215,8 @@ export const InformesPagosView: React.FC<InformesPagosViewProps> = ({
       await updateCompraRepuesto({
         ...confirmandoPagoPR,
         estadoPago: 'Pagado',
+        formaPago: formaPagoCancelacion,
+        fueCredito: true,
         voucher: voucherCancelacion.trim(),
         fechaPagoCancelado: fechaCancelacion || hoyStr,
       });
@@ -886,6 +894,27 @@ export const InformesPagosView: React.FC<InformesPagosViewProps> = ({
             </p>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
+                Forma de Pago
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['Efectivo', 'Transacción bancaria'] as FormaPagoDetalle[]).map((fp) => (
+                  <button
+                    key={fp}
+                    type="button"
+                    onClick={() => setFormaPagoCancelacion(fp)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      formaPagoCancelacion === fp
+                        ? 'bg-slate-800 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {fp}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
                 Voucher / Recibo de Pago
               </label>
               <input
@@ -951,6 +980,27 @@ export const InformesPagosView: React.FC<InformesPagosViewProps> = ({
               {confirmandoPagoPR.nombreRepuesto} ({confirmandoPagoPR.marcaProveedor}) •{' '}
               <strong>{formatQuetzales(confirmandoPagoPR.monto)}</strong>
             </p>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Forma de Pago
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['Efectivo', 'Transacción bancaria'] as FormaPagoDetalle[]).map((fp) => (
+                  <button
+                    key={fp}
+                    type="button"
+                    onClick={() => setFormaPagoCancelacion(fp)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      formaPagoCancelacion === fp
+                        ? 'bg-slate-800 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {fp}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Voucher / Factura / Transacción de Cancelación

@@ -15,6 +15,7 @@ import {
 import {
   PagoManoObra,
   EstadoPagoRegistro,
+  FormaPagoDetalle,
   Vehiculo,
   HojaCampoManual,
   Usuario,
@@ -57,15 +58,21 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
   const hoyStr = new Date().toISOString().split('T')[0];
 
   const [editandoRegistro, setEditandoRegistro] = useState<PagoManoObra | null>(null);
-  const [fecha, setFecha] = useState(hoyStr);
+  const [fecha, setFecha] = useState('');
   const [monto, setMonto] = useState<string>('');
   const [tipoMantenimiento, setTipoMantenimiento] = useState('Preventivo');
+  const [trabajoRealizado, setTrabajoRealizado] = useState('');
+  const [tiempoEstimado, setTiempoEstimado] = useState('');
   const [correlativoHC, setCorrelativoHC] = useState('');
   const [placa, setPlaca] = useState('');
   const [modeloVehiculo, setModeloVehiculo] = useState('');
+  const [piloto, setPiloto] = useState('');
   const [numeroRuta, setNumeroRuta] = useState('');
   const [voucher, setVoucher] = useState('');
   const [estadoPago, setEstadoPago] = useState<EstadoPagoRegistro>('Pagado');
+  const [formaPago, setFormaPago] = useState<FormaPagoDetalle>('Transacción bancaria');
+  const [fechaProximoPago, setFechaProximoPago] = useState('');
+  const [observaciones, setObservaciones] = useState('');
 
   const [guardando, setGuardando] = useState(false);
   const [mensajeExito, setMensajeExito] = useState('');
@@ -90,6 +97,7 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
     const veh = vehiculos.find((v) => v.placa.toUpperCase() === upper.trim());
     if (veh) {
       setModeloVehiculo(veh.marcaModelo || veh.tipo || '');
+      if (veh.piloto) setPiloto(veh.piloto);
     }
   };
 
@@ -100,6 +108,9 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
       if (hc.placa && !placa) {
         handleSeleccionarPlaca(hc.placa);
       }
+      if (hc.nombrePiloto && !piloto) {
+        setPiloto(hc.nombrePiloto);
+      }
       if (hc.costoManoObra && !monto) {
         setMonto(hc.costoManoObra);
       }
@@ -108,29 +119,45 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
 
   const limpiarFormulario = () => {
     setEditandoRegistro(null);
-    setFecha(hoyStr);
+    setFecha('');
     setMonto('');
     setTipoMantenimiento('Preventivo');
+    setTrabajoRealizado('');
+    setTiempoEstimado('');
     setCorrelativoHC('');
     setPlaca('');
     setModeloVehiculo('');
+    setPiloto('');
     setNumeroRuta('');
     setVoucher('');
     setEstadoPago('Pagado');
+    setFormaPago('Transacción bancaria');
+    setFechaProximoPago('');
+    setObservaciones('');
     setErrorMsg('');
   };
 
   const handleEditarRegistro = (reg: PagoManoObra) => {
     setEditandoRegistro(reg);
-    setFecha(reg.fecha || hoyStr);
+    setFecha(reg.fecha || '');
     setMonto(String(reg.monto ?? ''));
     setTipoMantenimiento(reg.tipoMantenimiento || 'Preventivo');
+    setTrabajoRealizado(reg.trabajoRealizado || '');
+    setTiempoEstimado(reg.tiempoEstimado || '');
     setCorrelativoHC(reg.correlativoHC || '');
     setPlaca(reg.placa || '');
     setModeloVehiculo(reg.modeloVehiculo || '');
+    setPiloto(reg.piloto || '');
     setNumeroRuta(reg.numeroRuta || '');
     setVoucher(reg.voucher || '');
     setEstadoPago(reg.estadoPago || 'Pagado');
+    setFormaPago(
+      reg.estadoPago === 'Efectivo'
+        ? 'Efectivo'
+        : reg.formaPago || 'Transacción bancaria'
+    );
+    setFechaProximoPago(reg.fechaProximoPago || '');
+    setObservaciones(reg.observaciones || '');
     setErrorMsg('');
     setMensajeExito('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -156,6 +183,9 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
     }
 
     setGuardando(true);
+    const formaEfectiva: FormaPagoDetalle =
+      estadoPago === 'Efectivo' ? 'Efectivo' : formaPago;
+
     try {
       if (editandoRegistro) {
         const actualizado: PagoManoObra = {
@@ -163,16 +193,25 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
           fecha,
           monto: montoNum,
           tipoMantenimiento: tipoMantenimiento.trim() || 'Mantenimiento',
+          trabajoRealizado: trabajoRealizado.trim(),
+          tiempoEstimado: tiempoEstimado.trim(),
           correlativoHC: correlativoHC.trim().toUpperCase(),
           modeloVehiculo: modeloVehiculo.trim(),
           placa: placa.trim().toUpperCase(),
+          piloto: piloto.trim(),
           numeroRuta: numeroRuta.trim(),
           voucher: voucher.trim(),
           estadoPago,
+          formaPago: estadoPago === 'Al crédito' ? undefined : formaEfectiva,
+          fueCredito: editandoRegistro.fueCredito || editandoRegistro.estadoPago === 'Al crédito',
+          fechaProximoPago: estadoPago === 'Al crédito' ? fechaProximoPago : '',
+          observaciones: observaciones.trim(),
           fechaPagoCancelado:
-            editandoRegistro.estadoPago === 'Al crédito' && estadoPago !== 'Al crédito'
-              ? hoyStr
-              : editandoRegistro.fechaPagoCancelado || '',
+            estadoPago === 'Al crédito'
+              ? ''
+              : editandoRegistro.estadoPago === 'Al crédito'
+                ? hoyStr
+                : editandoRegistro.fechaPagoCancelado || fecha,
         };
         await updatePagoManoObra(actualizado);
         setMensajeExito(`Registro ${editandoRegistro.correlativo} actualizado correctamente.`);
@@ -182,12 +221,19 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
           fecha,
           monto: montoNum,
           tipoMantenimiento: tipoMantenimiento.trim() || 'Mantenimiento',
+          trabajoRealizado: trabajoRealizado.trim(),
+          tiempoEstimado: tiempoEstimado.trim(),
           correlativoHC: correlativoHC.trim().toUpperCase(),
           modeloVehiculo: modeloVehiculo.trim(),
           placa: placa.trim().toUpperCase(),
+          piloto: piloto.trim(),
           numeroRuta: numeroRuta.trim(),
           voucher: voucher.trim(),
           estadoPago,
+          formaPago: estadoPago === 'Al crédito' ? undefined : formaEfectiva,
+          fueCredito: estadoPago === 'Al crédito',
+          fechaProximoPago: estadoPago === 'Al crédito' ? fechaProximoPago : '',
+          observaciones: observaciones.trim(),
           fechaPagoCancelado: estadoPago === 'Al crédito' ? '' : fecha,
         });
         setMensajeExito(`Correlativo ${creado.correlativo} generado y guardado automáticamente.`);
@@ -206,6 +252,8 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
       await updatePagoManoObra({
         ...reg,
         estadoPago: 'Pagado',
+        formaPago: reg.formaPago || 'Transacción bancaria',
+        fueCredito: true,
         fechaPagoCancelado: hoyStr,
       });
       setMensajeExito(`El registro ${reg.correlativo} fue marcado como PAGADO.`);
@@ -480,7 +528,43 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
               type="text"
               value={numeroRuta}
               onChange={(e) => setNumeroRuta(e.target.value)}
-              placeholder="Ej: Ruta 04 / Occidente"
+              placeholder="N.º de ruta"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          {/* Piloto */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Piloto</label>
+            <input
+              type="text"
+              value={piloto}
+              onChange={(e) => setPiloto(e.target.value)}
+              placeholder="Nombre del piloto"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          {/* Trabajo Realizado */}
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1">Trabajo Realizado</label>
+            <input
+              type="text"
+              value={trabajoRealizado}
+              onChange={(e) => setTrabajoRealizado(e.target.value)}
+              placeholder="Detalle del trabajo de mano de obra realizado"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          {/* Tiempo Estimado */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Tiempo Estimado</label>
+            <input
+              type="text"
+              value={tiempoEstimado}
+              onChange={(e) => setTiempoEstimado(e.target.value)}
+              placeholder="Ej: 3 horas / 1 día"
               className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
             />
           </div>
@@ -511,7 +595,10 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
                   <button
                     key={opcion}
                     type="button"
-                    onClick={() => setEstadoPago(opcion)}
+                    onClick={() => {
+                      setEstadoPago(opcion);
+                      if (opcion === 'Efectivo') setFormaPago('Efectivo');
+                    }}
                     className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       activo
                         ? opcion === 'Al crédito'
@@ -530,6 +617,55 @@ export const PagoManoObraView: React.FC<PagoManoObraViewProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          {estadoPago === 'Pagado' && (
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Forma de Pago Realizado
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['Efectivo', 'Transacción bancaria'] as FormaPagoDetalle[]).map((fp) => (
+                  <button
+                    key={fp}
+                    type="button"
+                    onClick={() => setFormaPago(fp)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      formaPago === fp
+                        ? 'bg-slate-800 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {fp}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {estadoPago === 'Al crédito' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Fecha de Próximo Pago
+              </label>
+              <input
+                type="date"
+                value={fechaProximoPago}
+                onChange={(e) => setFechaProximoPago(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-amber-50/50 border border-amber-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none"
+              />
+            </div>
+          )}
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-bold text-slate-700 mb-1">Observaciones</label>
+            <input
+              type="text"
+              value={observaciones}
+              onChange={(e) => setObservaciones(e.target.value)}
+              placeholder="Notas u observaciones del servicio"
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+            />
           </div>
         </div>
 

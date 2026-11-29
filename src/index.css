@@ -70,6 +70,7 @@
   #formato-impresion-hoja,
   #formato-impresion-hoja-campo-hc,
   #formato-impresion-informe-pagos,
+  #formato-impresion-informe-general,
   .printable-area,
   .printable-document {
     display: block !important;

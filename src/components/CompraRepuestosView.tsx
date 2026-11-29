@@ -15,6 +15,7 @@ import {
 import {
   CompraRepuesto,
   EstadoPagoRegistro,
+  FormaPagoDetalle,
   Vehiculo,
   RepuestoCatalogo,
   Usuario,
@@ -46,7 +47,9 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
   const hoyStr = new Date().toISOString().split('T')[0];
 
   const [editandoRegistro, setEditandoRegistro] = useState<CompraRepuesto | null>(null);
-  const [fecha, setFecha] = useState(hoyStr);
+  const [fecha, setFecha] = useState('');
+  const [cantidad, setCantidad] = useState<string>('');
+  const [costoUnitario, setCostoUnitario] = useState<string>('');
   const [monto, setMonto] = useState<string>('');
   const [nombreRepuesto, setNombreRepuesto] = useState('');
   const [marcaProveedor, setMarcaProveedor] = useState('');
@@ -55,6 +58,8 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
   const [numeroRuta, setNumeroRuta] = useState('');
   const [voucher, setVoucher] = useState('');
   const [estadoPago, setEstadoPago] = useState<EstadoPagoRegistro>('Pagado');
+  const [formaPago, setFormaPago] = useState<FormaPagoDetalle>('Transacción bancaria');
+  const [fechaProximoPago, setFechaProximoPago] = useState('');
 
   const [guardando, setGuardando] = useState(false);
   const [mensajeExito, setMensajeExito] = useState('');
@@ -98,14 +103,32 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
     const cat = repuestosCatalogo.find(
       (r) => r.nombre.trim().toLowerCase() === nombre.trim().toLowerCase()
     );
-    if (cat && !monto) {
-      setMonto(String(cat.precio));
+    if (cat && !costoUnitario) {
+      setCostoUnitario(String(cat.precio));
+      const cantNum = parseFloat(cantidad);
+      if (!isNaN(cantNum) && cantNum > 0) {
+        setMonto((cantNum * cat.precio).toFixed(2));
+      } else if (!monto) {
+        setMonto(String(cat.precio));
+      }
+    }
+  };
+
+  const handleCantidadOCostoChange = (nuevaCant: string, nuevoUnit: string) => {
+    setCantidad(nuevaCant);
+    setCostoUnitario(nuevoUnit);
+    const c = parseFloat(nuevaCant);
+    const u = parseFloat(nuevoUnit);
+    if (!isNaN(c) && !isNaN(u) && c > 0 && u >= 0) {
+      setMonto((c * u).toFixed(2));
     }
   };
 
   const limpiarFormulario = () => {
     setEditandoRegistro(null);
-    setFecha(hoyStr);
+    setFecha('');
+    setCantidad('');
+    setCostoUnitario('');
     setMonto('');
     setNombreRepuesto('');
     setMarcaProveedor('');
@@ -114,12 +137,16 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
     setNumeroRuta('');
     setVoucher('');
     setEstadoPago('Pagado');
+    setFormaPago('Transacción bancaria');
+    setFechaProximoPago('');
     setErrorMsg('');
   };
 
   const handleEditarRegistro = (reg: CompraRepuesto) => {
     setEditandoRegistro(reg);
-    setFecha(reg.fecha || hoyStr);
+    setFecha(reg.fecha || '');
+    setCantidad(reg.cantidad ? String(reg.cantidad) : '');
+    setCostoUnitario(reg.costoUnitario ? String(reg.costoUnitario) : '');
     setMonto(String(reg.monto ?? ''));
     setNombreRepuesto(reg.nombreRepuesto || '');
     setMarcaProveedor(reg.marcaProveedor || '');
@@ -128,6 +155,12 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
     setNumeroRuta(reg.numeroRuta || '');
     setVoucher(reg.voucher || '');
     setEstadoPago(reg.estadoPago || 'Pagado');
+    setFormaPago(
+      reg.estadoPago === 'Efectivo'
+        ? 'Efectivo'
+        : reg.formaPago || 'Transacción bancaria'
+    );
+    setFechaProximoPago(reg.fechaProximoPago || '');
     setErrorMsg('');
     setMensajeExito('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -161,12 +194,19 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
     }
 
     setGuardando(true);
+    const cantNum = parseFloat(cantidad);
+    const unitNum = parseFloat(costoUnitario);
+    const formaEfectiva: FormaPagoDetalle =
+      estadoPago === 'Efectivo' ? 'Efectivo' : formaPago;
+
     try {
       if (editandoRegistro) {
         const actualizado: CompraRepuesto = {
           ...editandoRegistro,
           fecha,
           monto: montoNum,
+          cantidad: !isNaN(cantNum) && cantNum > 0 ? cantNum : undefined,
+          costoUnitario: !isNaN(unitNum) && unitNum >= 0 ? unitNum : undefined,
           nombreRepuesto: nombreRepuesto.trim(),
           marcaProveedor: marcaProveedor.trim(),
           modeloVehiculo: modeloVehiculo.trim(),
@@ -174,10 +214,15 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
           numeroRuta: numeroRuta.trim(),
           voucher: voucher.trim(),
           estadoPago,
+          formaPago: estadoPago === 'Al crédito' ? undefined : formaEfectiva,
+          fueCredito: editandoRegistro.fueCredito || editandoRegistro.estadoPago === 'Al crédito',
+          fechaProximoPago: estadoPago === 'Al crédito' ? fechaProximoPago : '',
           fechaPagoCancelado:
-            editandoRegistro.estadoPago === 'Al crédito' && estadoPago !== 'Al crédito'
-              ? hoyStr
-              : editandoRegistro.fechaPagoCancelado || '',
+            estadoPago === 'Al crédito'
+              ? ''
+              : editandoRegistro.estadoPago === 'Al crédito'
+                ? hoyStr
+                : editandoRegistro.fechaPagoCancelado || fecha,
         };
         await updateCompraRepuesto(actualizado);
         setMensajeExito(`Registro ${editandoRegistro.correlativo} actualizado correctamente.`);
@@ -186,6 +231,8 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
         const creada = await crearCompraRepuesto({
           fecha,
           monto: montoNum,
+          cantidad: !isNaN(cantNum) && cantNum > 0 ? cantNum : undefined,
+          costoUnitario: !isNaN(unitNum) && unitNum >= 0 ? unitNum : undefined,
           nombreRepuesto: nombreRepuesto.trim(),
           marcaProveedor: marcaProveedor.trim(),
           modeloVehiculo: modeloVehiculo.trim(),
@@ -193,6 +240,9 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
           numeroRuta: numeroRuta.trim(),
           voucher: voucher.trim(),
           estadoPago,
+          formaPago: estadoPago === 'Al crédito' ? undefined : formaEfectiva,
+          fueCredito: estadoPago === 'Al crédito',
+          fechaProximoPago: estadoPago === 'Al crédito' ? fechaProximoPago : '',
           fechaPagoCancelado: estadoPago === 'Al crédito' ? '' : fecha,
         });
         setMensajeExito(`Correlativo ${creada.correlativo} generado y guardado automáticamente.`);
@@ -211,6 +261,8 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
       await updateCompraRepuesto({
         ...reg,
         estadoPago: 'Pagado',
+        formaPago: reg.formaPago || 'Transacción bancaria',
+        fueCredito: true,
         fechaPagoCancelado: hoyStr,
       });
       setMensajeExito(`El registro ${reg.correlativo} fue marcado como PAGADO.`);
@@ -393,9 +445,40 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
             />
           </div>
 
-          {/* Monto */}
+          {/* Cantidad */}
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Monto (Q) *</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Cantidad</label>
+            <input
+              type="number"
+              step="1"
+              min="1"
+              value={cantidad}
+              onChange={(e) => handleCantidadOCostoChange(e.target.value, costoUnitario)}
+              placeholder="Cant."
+              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          {/* Costo Unitario */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Costo Unitario (Q)</label>
+            <div className="relative">
+              <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={costoUnitario}
+                onChange={(e) => handleCantidadOCostoChange(cantidad, e.target.value)}
+                placeholder=""
+                className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Monto / Subtotal */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Subtotal / Monto (Q) *</label>
             <div className="relative">
               <DollarSign className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
               <input
@@ -405,7 +488,7 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
                 required
                 value={monto}
                 onChange={(e) => setMonto(e.target.value)}
-                placeholder="0.00"
+                placeholder=""
                 className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
@@ -526,7 +609,10 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
                   <button
                     key={opcion}
                     type="button"
-                    onClick={() => setEstadoPago(opcion)}
+                    onClick={() => {
+                      setEstadoPago(opcion);
+                      if (opcion === 'Efectivo') setFormaPago('Efectivo');
+                    }}
                     className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       activo
                         ? opcion === 'Al crédito'
@@ -546,6 +632,44 @@ export const CompraRepuestosView: React.FC<CompraRepuestosViewProps> = ({
               })}
             </div>
           </div>
+
+          {estadoPago === 'Pagado' && (
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Forma de Pago Realizado
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['Efectivo', 'Transacción bancaria'] as FormaPagoDetalle[]).map((fp) => (
+                  <button
+                    key={fp}
+                    type="button"
+                    onClick={() => setFormaPago(fp)}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                      formaPago === fp
+                        ? 'bg-slate-800 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {fp}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {estadoPago === 'Al crédito' && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Fecha de Próximo Pago
+              </label>
+              <input
+                type="date"
+                value={fechaProximoPago}
+                onChange={(e) => setFechaProximoPago(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-amber-50/50 border border-amber-200 rounded-xl text-sm font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500 outline-none"
+              />
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end pt-2">

@@ -35,6 +35,7 @@ import { HojaCampoManualView } from './components/HojaCampoManualView';
 import { PagoManoObraView } from './components/PagoManoObraView';
 import { CompraRepuestosView } from './components/CompraRepuestosView';
 import { InformesPagosView } from './components/InformesPagosView';
+import { InformeGeneralView } from './components/InformeGeneralView';
 import { InformesView } from './components/InformesView';
 import { UsuariosView } from './components/UsuariosView';
 import { LoginModal } from './components/LoginModal';
@@ -372,6 +373,14 @@ export default function App() {
           <InformesPagosView
             pagosManoObra={pagosManoObra}
             comprasRepuestos={comprasRepuestos}
+            vehiculos={vehiculos}
+          />
+        )}
+
+        {activeTab === 'informe_general' && (
+          <InformeGeneralView
+            comprasRepuestos={comprasRepuestos}
+            pagosManoObra={pagosManoObra}
             vehiculos={vehiculos}
           />
         )}

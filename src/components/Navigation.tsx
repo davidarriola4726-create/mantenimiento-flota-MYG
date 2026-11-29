@@ -13,6 +13,7 @@ import {
   Banknote,
   ShoppingCart,
   Receipt,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 interface NavigationProps {
@@ -38,6 +39,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'pago_mano_obra', label: 'Pago Mano Obra (PM)', icon: Banknote },
     { id: 'compra_repuestos', label: 'Compra Repuestos (PR)', icon: ShoppingCart },
     { id: 'informes_pagos', label: 'Informes Crédito/Pagos', icon: Receipt },
+    { id: 'informe_general', label: 'Informe General', icon: FileSpreadsheet },
     { id: 'informes', label: 'Informes & Imprimir', icon: FileBarChart },
     { id: 'usuarios', label: 'Usuarios & Claves', icon: Users },
   ];
