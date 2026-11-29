@@ -76,6 +76,8 @@
     "HojaTrabajo": {
       "collection": "myg_hojas_trabajo",
       "fields": {
+        "correlativo": { "type": "string" },
+        "numeroCorrelativo": { "type": "number" },
         "numeroHoja": { "type": "string" },
         "fecha": { "type": "string" },
         "placa": { "type": "string" },

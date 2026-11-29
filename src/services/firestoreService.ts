@@ -245,6 +245,66 @@ export function subscribeHojasTrabajo(callback: (hojas: HojaTrabajo[]) => void) 
   });
 }
 
+export function formatearCorrelativoHojaTrabajo(numero: number): string {
+  return String(Math.max(1, numero)).padStart(4, '0');
+}
+
+export async function obtenerSiguienteCorrelativoHojaTrabajo(
+  hojasActuales: HojaTrabajo[] = []
+): Promise<{ correlativo: string; numeroCorrelativo: number }> {
+  const maxExistente = hojasActuales.reduce(
+    (max, h) => Math.max(max, Number(h.numeroCorrelativo) || 0),
+    0
+  );
+  try {
+    const counterRef = doc(db, '_config', 'hoja_trabajo_correlativo');
+    const counterSnap = await getDoc(counterRef);
+    const ultimoContador = counterSnap.exists()
+      ? Number(counterSnap.data()?.ultimoNumero) || 0
+      : 0;
+    const siguiente = Math.max(ultimoContador, maxExistente) + 1;
+    return {
+      correlativo: formatearCorrelativoHojaTrabajo(siguiente),
+      numeroCorrelativo: siguiente,
+    };
+  } catch (error) {
+    console.error('Error al consultar siguiente correlativo de Hoja de Campo:', error);
+    const siguiente = maxExistente + 1;
+    return {
+      correlativo: formatearCorrelativoHojaTrabajo(siguiente),
+      numeroCorrelativo: siguiente,
+    };
+  }
+}
+
+export async function crearHojaTrabajoConCorrelativo(
+  hoja: Omit<HojaTrabajo, 'correlativo' | 'numeroCorrelativo'>
+): Promise<HojaTrabajo> {
+  const counterRef = doc(db, '_config', 'hoja_trabajo_correlativo');
+  const docId = hoja.id || `ht_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const hojaRef = doc(db, COLLECTIONS.HOJAS_TRABAJO, docId);
+
+  return await runTransaction(db, async (transaction) => {
+    const counterSnap = await transaction.get(counterRef);
+    const ahora = new Date().toISOString();
+    const ultimoActual = counterSnap.exists() ? Number(counterSnap.data()?.ultimoNumero) || 0 : 0;
+    const siguienteNumero = ultimoActual + 1;
+    const correlativo = formatearCorrelativoHojaTrabajo(siguienteNumero);
+
+    const dataToSave: HojaTrabajo = {
+      ...hoja,
+      id: docId,
+      correlativo,
+      numeroCorrelativo: siguienteNumero,
+      placa: hoja.placa.trim().toUpperCase(),
+    };
+
+    transaction.set(counterRef, { ultimoNumero: siguienteNumero, actualizadoEn: ahora });
+    transaction.set(hojaRef, dataToSave, { merge: true });
+    return dataToSave;
+  });
+}
+
 export async function saveHojaTrabajo(hoja: HojaTrabajo): Promise<void> {
   const docId = hoja.id || `ht_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   const docRef = doc(db, COLLECTIONS.HOJAS_TRABAJO, docId);

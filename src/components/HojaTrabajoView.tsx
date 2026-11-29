@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FileText,
   Plus,
@@ -14,7 +14,13 @@ import {
   Clock,
 } from 'lucide-react';
 import { HojaTrabajo, RepuestoCatalogo, RepuestoItem, Servicio, Vehiculo, Usuario } from '../types';
-import { saveHojaTrabajo, saveServicio, deleteHojaTrabajo } from '../services/firestoreService';
+import {
+  saveServicio,
+  deleteHojaTrabajo,
+  obtenerSiguienteCorrelativoHojaTrabajo,
+  crearHojaTrabajoConCorrelativo,
+  formatearCorrelativoHojaTrabajo,
+} from '../services/firestoreService';
 import { SignaturePad } from './SignaturePad';
 import { formatQuetzales } from '../utils/alertUtils';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -63,6 +69,27 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [exitoMsg, setExitoMsg] = useState('');
+  const [correlativoActual, setCorrelativoActual] = useState<string>(() => {
+    const maxExistente = hojas.reduce(
+      (max, h) => Math.max(max, Number(h.numeroCorrelativo) || 0),
+      0
+    );
+    return formatearCorrelativoHojaTrabajo(maxExistente + 1);
+  });
+
+  // Al abrir el formulario de creación, generar automáticamente el siguiente correlativo secuencial
+  useEffect(() => {
+    if (!modoCreacion || guardando || exitoMsg) return;
+    let activo = true;
+    obtenerSiguienteCorrelativoHojaTrabajo(hojas).then(({ correlativo }) => {
+      if (activo) {
+        setCorrelativoActual(correlativo);
+      }
+    });
+    return () => {
+      activo = false;
+    };
+  }, [modoCreacion, hojas, guardando, exitoMsg]);
 
   const handleSelectPlaca = (selectedPlaca: string) => {
     setPlaca(selectedPlaca);
@@ -160,8 +187,8 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
         creadoEn: new Date().toISOString(),
       };
 
-      // Guardar en colección hojas_trabajo
-      await saveHojaTrabajo(nuevaHoja);
+      // Guardar en colección hojas_trabajo con correlativo secuencial automático (+1)
+      const hojaGuardada = await crearHojaTrabajoConCorrelativo(nuevaHoja);
 
       // También registrar en el historial de servicios del vehículo
       const nuevoServicio: Servicio = {
@@ -176,7 +203,7 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
         costoManoObra: Number(costoManoObra) || 0,
         costoRepuestos: subtotalRepuestos,
         costoTotal: totalGeneralQ,
-        descripcion: `Hoja de Trabajo ${numOrden}: ${observaciones || tipoServicio}`,
+        descripcion: `Hoja de Trabajo ${numOrden} (Correlativo Nº: ${hojaGuardada.correlativo || correlativoActual}): ${observaciones || tipoServicio}`,
         estado: 'completado',
         firmaPiloto,
         firmaTecnico,
@@ -185,10 +212,20 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
       };
       await saveServicio(nuevoServicio);
 
-      setExitoMsg(`¡Hoja de Trabajo ${numOrden} guardada y sincronizada en tiempo real!`);
+      setExitoMsg(
+        `¡Hoja de Campo Correlativo Nº ${hojaGuardada.correlativo || correlativoActual} (${numOrden}) guardada y sincronizada en tiempo real!`
+      );
       setTimeout(() => {
         setModoCreacion(false);
-        setHojaSeleccionadaImprimir(nuevaHoja);
+        setHojaSeleccionadaImprimir(hojaGuardada);
+        setPlaca('');
+        setPiloto('');
+        setTecnico('');
+        setKilometraje('');
+        setObservaciones('');
+        setRepuestosSeleccionados([]);
+        setFirmaPiloto('');
+        setFirmaTecnico('');
         setExitoMsg('');
       }, 1000);
     } catch (err: any) {
@@ -251,6 +288,42 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="p-6 space-y-6 text-sm">
+            {/* Encabezado del Formulario y Campo Correlativo Nº (Solo Lectura) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/logo_myg.png"
+                  alt="Logo Sistema de Control de Vehículos MYG"
+                  className="h-12 w-auto max-w-[120px] object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
+                  referrerPolicy="no-referrer"
+                />
+                <div>
+                  <h4 className="text-xs sm:text-sm font-black uppercase tracking-tight text-slate-900">
+                    HOJA DE CAMPO — MANTENIMIENTO DE VEHÍCULOS MYG
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Control de Mantenimiento y Servicio Técnico en Campo
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <label
+                  htmlFor="input-correlativo-hoja-campo"
+                  className="text-xs font-bold text-slate-700 uppercase whitespace-nowrap"
+                >
+                  Correlativo Nº:
+                </label>
+                <input
+                  id="input-correlativo-hoja-campo"
+                  type="text"
+                  readOnly
+                  value={correlativoActual}
+                  className="w-28 px-3 py-2 bg-white border border-slate-300 rounded-xl text-blue-900 font-mono font-black text-sm text-center cursor-not-allowed focus:outline-none shadow-xs"
+                />
+              </div>
+            </div>
+
             {/* Fila 1: Placa, Piloto, Técnico */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
@@ -635,6 +708,19 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
               </div>
             </div>
 
+            {/* Correlativo Nº en la versión imprimible justo debajo del logo y título */}
+            <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                Correlativo Nº:
+              </span>
+              <span className="font-mono font-black text-base text-blue-900">
+                {hojaSeleccionadaImprimir.correlativo ||
+                  (hojaSeleccionadaImprimir.numeroCorrelativo
+                    ? formatearCorrelativoHojaTrabajo(hojaSeleccionadaImprimir.numeroCorrelativo)
+                    : '—')}
+              </span>
+            </div>
+
             {/* Datos generales del Vehículo y Personal */}
             {(() => {
               const vehiculoInfo = vehiculos.find((v) => v.placa === hojaSeleccionadaImprimir.placa);
@@ -791,7 +877,12 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
                     <FileText className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {h.correlativo && (
+                        <span className="font-mono font-black text-xs bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded">
+                          Correlativo Nº: {h.correlativo}
+                        </span>
+                      )}
                       <span className="font-bold font-mono text-blue-900 text-sm">{h.numeroOrden}</span>
                       <span className="font-black text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-xs">
                         {h.placa}

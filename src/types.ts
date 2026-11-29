@@ -80,6 +80,8 @@ export interface Usuario {
 
 export interface HojaTrabajo {
   id: string;
+  correlativo?: string; // e.g. "0001", "0002"
+  numeroCorrelativo?: number;
   numeroOrden: string;
   placa: string;
   piloto: string;
