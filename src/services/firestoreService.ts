@@ -7,6 +7,9 @@ import {
   onSnapshot,
   getDocs,
   runTransaction,
+  query,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import {
@@ -66,6 +69,74 @@ export async function saveVehiculo(vehiculo: Vehiculo): Promise<void> {
 export async function deleteVehiculo(placa: string): Promise<void> {
   const cleanPlaca = placa.trim().toUpperCase();
   await deleteDoc(doc(db, COLLECTIONS.VEHICULOS, cleanPlaca));
+}
+
+export async function propagarDatosVehiculoRelacionados(
+  placa: string,
+  cambios: {
+    piloto?: string;
+    modeloVehiculo?: string;
+  }
+): Promise<void> {
+  const cleanPlaca = placa.trim().toUpperCase();
+  if (!cleanPlaca) return;
+
+  const { piloto, modeloVehiculo } = cambios;
+  if (!piloto && !modeloVehiculo) return;
+
+  const commitUpdatesInChunks = async (
+    collectionName: string,
+    buildPayload: () => Record<string, unknown>
+  ) => {
+    const q = query(collection(db, collectionName), where('placa', '==', cleanPlaca));
+    const snapshot = await getDocs(q);
+    if (snapshot.empty) return;
+
+    const payload = buildPayload();
+    const docs = snapshot.docs;
+    const CHUNK_SIZE = 400;
+
+    for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const chunk = docs.slice(i, i + CHUNK_SIZE);
+      chunk.forEach((docSnap) => {
+        batch.set(docSnap.ref, payload, { merge: true });
+      });
+      await batch.commit();
+    }
+  };
+
+  try {
+    const tareas: Promise<void>[] = [];
+
+    if (piloto) {
+      tareas.push(
+        commitUpdatesInChunks(COLLECTIONS.SERVICIOS, () => ({ piloto })),
+        commitUpdatesInChunks(COLLECTIONS.COMBUSTIBLE, () => ({ piloto })),
+        commitUpdatesInChunks(COLLECTIONS.HOJAS_TRABAJO, () => ({ piloto })),
+        commitUpdatesInChunks(COLLECTIONS.HOJAS_CAMPO_HC, () => ({ nombrePiloto: piloto }))
+      );
+    }
+
+    if (piloto || modeloVehiculo) {
+      tareas.push(
+        commitUpdatesInChunks(COLLECTIONS.PAGOS_MANO_OBRA, () => ({
+          ...(piloto ? { piloto } : {}),
+          ...(modeloVehiculo ? { modeloVehiculo } : {}),
+        }))
+      );
+    }
+
+    if (modeloVehiculo) {
+      tareas.push(
+        commitUpdatesInChunks(COLLECTIONS.COMPRAS_REPUESTOS, () => ({ modeloVehiculo }))
+      );
+    }
+
+    await Promise.all(tareas);
+  } catch (error) {
+    console.error('Error propagando cambios del vehículo a registros relacionados:', error);
+  }
 }
 
 // ============================================
