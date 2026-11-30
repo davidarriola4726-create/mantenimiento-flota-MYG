@@ -98,6 +98,21 @@ export interface HojaTrabajo {
   creadoEn: string;
 }
 
+export interface CorrelativoHistorial {
+  id: string;
+  modulo: string;
+  valorAnterior: number;
+  correlativoAnterior: string;
+  valorNuevo: number;
+  correlativoNuevo: string;
+  usuarioNombre: string;
+  usuarioCodigo: string;
+  usuarioRol: string;
+  fecha: string;
+  hora: string;
+  creadoEn: string;
+}
+
 export interface HojaCampoManualRepuesto {
   cantidad: string;
   descripcion: string;

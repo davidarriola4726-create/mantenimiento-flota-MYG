@@ -12,13 +12,26 @@ import {
   DollarSign,
   AlertCircle,
   Clock,
+  RotateCcw,
+  History,
+  AlertTriangle,
+  Lock,
 } from 'lucide-react';
-import { HojaTrabajo, RepuestoCatalogo, RepuestoItem, Servicio, Vehiculo, Usuario } from '../types';
+import {
+  HojaTrabajo,
+  CorrelativoHistorial,
+  RepuestoCatalogo,
+  RepuestoItem,
+  Servicio,
+  Vehiculo,
+  Usuario,
+} from '../types';
 import {
   saveServicio,
   deleteHojaTrabajo,
-  obtenerSiguienteCorrelativoHojaTrabajo,
+  subscribeCorrelativoHojaTrabajo,
   crearHojaTrabajoConCorrelativo,
+  retrocederCorrelativoHojaTrabajo,
   formatearCorrelativoHojaTrabajo,
 } from '../services/firestoreService';
 import { SignaturePad } from './SignaturePad';
@@ -28,6 +41,7 @@ import { ejecutarImpresionMobile } from '../utils/printUtils';
 
 interface HojaTrabajoViewProps {
   hojas: HojaTrabajo[];
+  historialCorrelativo?: CorrelativoHistorial[];
   vehiculos: Vehiculo[];
   repuestosCatalogo: RepuestoCatalogo[];
   currentUser?: Usuario | null;
@@ -36,6 +50,7 @@ interface HojaTrabajoViewProps {
 
 export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
   hojas,
+  historialCorrelativo = [],
   vehiculos,
   repuestosCatalogo,
   currentUser,
@@ -69,27 +84,66 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [exitoMsg, setExitoMsg] = useState('');
-  const [correlativoActual, setCorrelativoActual] = useState<string>(() => {
-    const maxExistente = hojas.reduce(
-      (max, h) => Math.max(max, Number(h.numeroCorrelativo) || 0),
-      0
-    );
-    return formatearCorrelativoHojaTrabajo(maxExistente + 1);
-  });
 
-  // Al abrir el formulario de creación, generar automáticamente el siguiente correlativo secuencial
+  // Control del correlativo (solo administradores)
+  const [ultimoNumeroContador, setUltimoNumeroContador] = useState<number | null>(null);
+  const [modalConfirmarRetroceso, setModalConfirmarRetroceso] = useState(false);
+  const [retrocediendo, setRetrocediendo] = useState(false);
+  const [retrocesoError, setRetrocesoError] = useState('');
+  const [retrocesoExito, setRetrocesoExito] = useState('');
+  const [mostrarHistorialCorrelativo, setMostrarHistorialCorrelativo] = useState(false);
+
+  const esAdmin = currentUser?.rol === 'admin';
+
+  // Escuchar en tiempo real el contador autoritativo del correlativo en Firestore
   useEffect(() => {
-    if (!modoCreacion || guardando || exitoMsg) return;
-    let activo = true;
-    obtenerSiguienteCorrelativoHojaTrabajo(hojas).then(({ correlativo }) => {
-      if (activo) {
-        setCorrelativoActual(correlativo);
-      }
+    const unsub = subscribeCorrelativoHojaTrabajo((ultimo) => {
+      setUltimoNumeroContador(ultimo);
     });
-    return () => {
-      activo = false;
-    };
-  }, [modoCreacion, hojas, guardando, exitoMsg]);
+    return () => unsub();
+  }, []);
+
+  const maxExistenteHojas = hojas.reduce(
+    (max, h) => Math.max(max, Number(h.numeroCorrelativo) || 0),
+    0
+  );
+
+  const proximoNumeroCalculado =
+    ultimoNumeroContador !== null
+      ? Math.max(1, ultimoNumeroContador + 1)
+      : Math.max(1, maxExistenteHojas + 1);
+
+  const correlativoActual = formatearCorrelativoHojaTrabajo(proximoNumeroCalculado);
+
+  const historialHojaCampo = historialCorrelativo.filter(
+    (item) => !item.modulo || item.modulo === 'Hoja de Campo'
+  );
+
+  const handleAbrirConfirmarRetroceso = () => {
+    if (!esAdmin) return;
+    setRetrocesoError('');
+    setRetrocesoExito('');
+    setModalConfirmarRetroceso(true);
+  };
+
+  const handleConfirmarRetroceso = async () => {
+    if (!currentUser || currentUser.rol !== 'admin') return;
+    setRetrocediendo(true);
+    setRetrocesoError('');
+    try {
+      const resultado = await retrocederCorrelativoHojaTrabajo(currentUser);
+      setModalConfirmarRetroceso(false);
+      setRetrocesoExito(
+        `Próximo correlativo retrocedido de ${resultado.correlativoAnterior} a ${resultado.correlativoNuevo}. Los registros existentes no cambiaron.`
+      );
+    } catch (err: any) {
+      setRetrocesoError(
+        err?.message || 'No fue posible retroceder el número de correlativo.'
+      );
+    } finally {
+      setRetrocediendo(false);
+    }
+  };
 
   const handleSelectPlaca = (selectedPlaca: string) => {
     setPlaca(selectedPlaca);
@@ -188,7 +242,7 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
       };
 
       // Guardar en colección hojas_trabajo con correlativo secuencial automático (+1)
-      const hojaGuardada = await crearHojaTrabajoConCorrelativo(nuevaHoja);
+      const hojaGuardada = await crearHojaTrabajoConCorrelativo(nuevaHoja, maxExistenteHojas);
 
       // También registrar en el historial de servicios del vehículo
       const nuevoServicio: Servicio = {
@@ -259,6 +313,8 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
           onClick={() => {
             setModoCreacion(!modoCreacion);
             setHojaSeleccionadaImprimir(null);
+            setRetrocesoError('');
+            setRetrocesoExito('');
           }}
           id="btn-toggle-nueva-hoja"
           className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 shadow-xs"
@@ -273,6 +329,104 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
           )}
         </button>
       </div>
+
+      {/* Zona discreta de control de próximo correlativo en vista principal (solo Admin, oculto al imprimir) */}
+      {!modoCreacion && esAdmin && (
+        <div
+          data-no-print="true"
+          className="bg-white/90 border border-slate-200 rounded-2xl px-4 py-3 shadow-xs space-y-2.5 print:hidden no-print"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-bold uppercase tracking-wider text-slate-500 text-[11px]">
+                Próximo Correlativo Nº:
+              </span>
+              <span className="font-mono font-black text-sm px-2.5 py-0.5 rounded-lg bg-slate-100 text-blue-900 border border-slate-200">
+                {correlativoActual}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleAbrirConfirmarRetroceso}
+                id="btn-retroceder-correlativo-lista"
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition flex items-center gap-1.5 cursor-pointer"
+                title="Retroceder el próximo número de correlativo sin afectar registros guardados"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Retroceder Número de Correlativo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMostrarHistorialCorrelativo((v) => !v)}
+                className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition flex items-center gap-1 cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Historial ({historialHojaCampo.length})</span>
+              </button>
+            </div>
+          </div>
+
+          {retrocesoExito && (
+            <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{retrocesoExito}</span>
+            </div>
+          )}
+
+          {retrocesoError && !modalConfirmarRetroceso && (
+            <div className="px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{retrocesoError}</span>
+            </div>
+          )}
+
+          {mostrarHistorialCorrelativo && (
+            <div className="pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between mb-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                  <Lock className="w-3 h-3 text-slate-400" />
+                  <span>Historial de Cambios de Correlativo (Solo lectura / No eliminable)</span>
+                </span>
+              </div>
+              {historialHojaCampo.length === 0 ? (
+                <p className="text-[11px] text-slate-400 italic py-1">
+                  No se han registrado retrocesos de correlativo.
+                </p>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-[11px] border-collapse">
+                    <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
+                      <tr>
+                        <th className="py-1.5 px-2.5">Cambio</th>
+                        <th className="py-1.5 px-2.5">Realizado por</th>
+                        <th className="py-1.5 px-2.5">Fecha</th>
+                        <th className="py-1.5 px-2.5">Hora</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {historialHojaCampo.map((item) => (
+                        <tr key={item.id}>
+                          <td className="py-1.5 px-2.5 font-mono font-bold text-slate-800">
+                            {item.correlativoAnterior} → {item.correlativoNuevo}
+                          </td>
+                          <td className="py-1.5 px-2.5 font-medium text-slate-700">
+                            {item.usuarioNombre} ({item.usuarioCodigo})
+                          </td>
+                          <td className="py-1.5 px-2.5 font-mono text-slate-600">{item.fecha}</td>
+                          <td className="py-1.5 px-2.5 font-mono text-slate-600">{item.hora}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* FORMULARIO DE CREACIÓN */}
       {modoCreacion && (
@@ -289,39 +443,127 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
 
           <form onSubmit={handleSubmit} className="p-6 space-y-6 text-sm">
             {/* Encabezado del Formulario y Campo Correlativo Nº (Solo Lectura) */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
-              <div className="flex items-center gap-3">
-                <img
-                  src="/logo_myg.png"
-                  alt="Logo Sistema de Control de Vehículos MYG"
-                  className="h-12 w-auto max-w-[120px] object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
-                  referrerPolicy="no-referrer"
-                />
-                <div>
-                  <h4 className="text-xs sm:text-sm font-black uppercase tracking-tight text-slate-900">
-                    HOJA DE CAMPO — MANTENIMIENTO DE VEHÍCULOS MYG
-                  </h4>
-                  <p className="text-[11px] text-slate-500">
-                    Control de Mantenimiento y Servicio Técnico en Campo
-                  </p>
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/logo_myg.png"
+                    alt="Logo Sistema de Control de Vehículos MYG"
+                    className="h-12 w-auto max-w-[120px] object-contain rounded-lg border border-slate-200 bg-white p-1 shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-black uppercase tracking-tight text-slate-900">
+                      HOJA DE CAMPO — MANTENIMIENTO DE VEHÍCULOS MYG
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Control de Mantenimiento y Servicio Técnico en Campo
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <label
+                    htmlFor="input-correlativo-hoja-campo"
+                    className="text-xs font-bold text-slate-700 uppercase whitespace-nowrap"
+                  >
+                    Correlativo Nº:
+                  </label>
+                  <input
+                    id="input-correlativo-hoja-campo"
+                    type="text"
+                    readOnly
+                    value={correlativoActual}
+                    className="w-28 px-3 py-2 bg-white border border-slate-300 rounded-xl text-blue-900 font-mono font-black text-sm text-center cursor-not-allowed focus:outline-none shadow-xs"
+                  />
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <label
-                  htmlFor="input-correlativo-hoja-campo"
-                  className="text-xs font-bold text-slate-700 uppercase whitespace-nowrap"
+              {/* Controles discretos del correlativo (Solo Administrador, nunca visible al imprimir) */}
+              {esAdmin && (
+                <div
+                  data-no-print="true"
+                  className="pt-2.5 border-t border-slate-200/80 space-y-2 print:hidden no-print"
                 >
-                  Correlativo Nº:
-                </label>
-                <input
-                  id="input-correlativo-hoja-campo"
-                  type="text"
-                  readOnly
-                  value={correlativoActual}
-                  className="w-28 px-3 py-2 bg-white border border-slate-300 rounded-xl text-blue-900 font-mono font-black text-sm text-center cursor-not-allowed focus:outline-none shadow-xs"
-                />
-              </div>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAbrirConfirmarRetroceso}
+                      id="btn-retroceder-correlativo"
+                      className="px-2.5 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition flex items-center gap-1.5 cursor-pointer"
+                      title="Retroceder el próximo número de correlativo sin modificar hojas existentes"
+                    >
+                      <RotateCcw className="w-3 h-3 shrink-0" />
+                      <span>Retroceder Número de Correlativo</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setMostrarHistorialCorrelativo((v) => !v)}
+                      id="btn-historial-correlativo"
+                      className="px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition flex items-center gap-1 cursor-pointer"
+                    >
+                      <History className="w-3 h-3" />
+                      <span>Historial ({historialHojaCampo.length})</span>
+                    </button>
+                  </div>
+
+                  {retrocesoExito && (
+                    <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>{retrocesoExito}</span>
+                    </div>
+                  )}
+
+                  {retrocesoError && !modalConfirmarRetroceso && (
+                    <div className="px-3 py-2 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                      <span>{retrocesoError}</span>
+                    </div>
+                  )}
+
+                  {mostrarHistorialCorrelativo && (
+                    <div className="bg-white rounded-xl border border-slate-200 p-2.5 space-y-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                        <Lock className="w-3 h-3 text-slate-400" />
+                        <span>Historial de cambios (Solo lectura / No se puede borrar)</span>
+                      </span>
+                      {historialHojaCampo.length === 0 ? (
+                        <p className="text-[11px] text-slate-400 italic">
+                          Sin cambios registrados todavía.
+                        </p>
+                      ) : (
+                        <div className="overflow-x-auto max-h-40 overflow-y-auto">
+                          <table className="w-full text-left text-[11px] border-collapse">
+                            <thead className="bg-slate-50 text-slate-600 font-bold uppercase border-b border-slate-200">
+                              <tr>
+                                <th className="py-1 px-2">Cambio</th>
+                                <th className="py-1 px-2">Quién</th>
+                                <th className="py-1 px-2">Fecha</th>
+                                <th className="py-1 px-2">Hora</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {historialHojaCampo.map((item) => (
+                                <tr key={item.id}>
+                                  <td className="py-1 px-2 font-mono font-bold text-slate-800">
+                                    {item.correlativoAnterior} → {item.correlativoNuevo}
+                                  </td>
+                                  <td className="py-1 px-2 text-slate-700">
+                                    {item.usuarioNombre} ({item.usuarioCodigo})
+                                  </td>
+                                  <td className="py-1 px-2 font-mono text-slate-600">{item.fecha}</td>
+                                  <td className="py-1 px-2 font-mono text-slate-600">{item.hora}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Fila 1: Placa, Piloto, Técnico */}
@@ -936,6 +1178,79 @@ export const HojaTrabajoView: React.FC<HojaTrabajoViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Modal de Confirmación para Retroceder Número de Correlativo (Solo Admin, oculto al imprimir) */}
+      {modalConfirmarRetroceso && esAdmin && (
+        <div
+          data-no-print="true"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 print:hidden no-print"
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in duration-150">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl border border-amber-200 shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="font-black text-slate-900 text-base">
+                  Retroceder Número de Correlativo
+                </h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  ¿Está seguro que desea retroceder el correlativo? Esto podría afectar el orden de los registros. Esta acción quedará registrada.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-semibold">Próximo correlativo actual:</span>
+                <span className="font-mono font-black text-slate-800">{correlativoActual}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-semibold">Nuevo próximo correlativo:</span>
+                <span className="font-mono font-black text-blue-700">
+                  {proximoNumeroCalculado > 1
+                    ? formatearCorrelativoHojaTrabajo(proximoNumeroCalculado - 1)
+                    : 'No permitido (< 0001)'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200">
+                Los correlativos de hojas ya guardadas no sufrirán ningún cambio.
+              </p>
+            </div>
+
+            {retrocesoError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{retrocesoError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalConfirmarRetroceso(false);
+                  setRetrocesoError('');
+                }}
+                disabled={retrocediendo}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmarRetroceso}
+                disabled={retrocediendo}
+                id="btn-confirmar-retroceso-correlativo"
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{retrocediendo ? 'Procesando...' : 'Confirmar Retroceso'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal de Confirmación para Eliminar Hoja de Trabajo */}
       <ConfirmDeleteModal

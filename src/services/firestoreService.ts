@@ -19,6 +19,7 @@ import {
   RepuestoCatalogo,
   Usuario,
   HojaTrabajo,
+  CorrelativoHistorial,
   HojaCampoManual,
   PagoManoObra,
   CompraRepuesto,
@@ -32,6 +33,7 @@ export const COLLECTIONS = {
   REPUESTOS: 'repuestos',
   USUARIOS: 'usuarios',
   HOJAS_TRABAJO: 'hojas_trabajo',
+  CORRELATIVO_HISTORIAL: 'correlativo_historial',
   HOJAS_CAMPO_HC: 'hojas_campo_hc',
   PAGOS_MANO_OBRA: 'pagos_mano_obra',
   COMPRAS_REPUESTOS: 'compras_repuestos',
@@ -320,6 +322,46 @@ export function formatearCorrelativoHojaTrabajo(numero: number): string {
   return String(Math.max(1, numero)).padStart(4, '0');
 }
 
+export function subscribeCorrelativoHojaTrabajo(
+  callback: (ultimoNumero: number | null) => void
+) {
+  const counterRef = doc(db, '_config', 'hoja_trabajo_correlativo');
+  return onSnapshot(
+    counterRef,
+    (docSnap) => {
+      if (docSnap.exists()) {
+        const val = docSnap.data()?.ultimoNumero;
+        callback(typeof val === 'number' ? val : Number(val) || 0);
+      } else {
+        callback(null);
+      }
+    },
+    (error) => {
+      console.error('Error al escuchar contador correlativo de Hoja de Campo:', error);
+    }
+  );
+}
+
+export function subscribeCorrelativoHistorial(
+  callback: (historial: CorrelativoHistorial[]) => void
+) {
+  const q = collection(db, COLLECTIONS.CORRELATIVO_HISTORIAL);
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: CorrelativoHistorial[] = [];
+      snapshot.forEach((docSnap) => {
+        items.push({ id: docSnap.id, ...docSnap.data() } as CorrelativoHistorial);
+      });
+      items.sort((a, b) => (b.creadoEn || '').localeCompare(a.creadoEn || ''));
+      callback(items);
+    },
+    (error) => {
+      console.error('Error al escuchar historial de correlativos:', error);
+    }
+  );
+}
+
 export async function obtenerSiguienteCorrelativoHojaTrabajo(
   hojasActuales: HojaTrabajo[] = []
 ): Promise<{ correlativo: string; numeroCorrelativo: number }> {
@@ -330,17 +372,17 @@ export async function obtenerSiguienteCorrelativoHojaTrabajo(
   try {
     const counterRef = doc(db, '_config', 'hoja_trabajo_correlativo');
     const counterSnap = await getDoc(counterRef);
-    const ultimoContador = counterSnap.exists()
-      ? Number(counterSnap.data()?.ultimoNumero) || 0
-      : 0;
-    const siguiente = Math.max(ultimoContador, maxExistente) + 1;
+    const base = counterSnap.exists()
+      ? Number(counterSnap.data()?.ultimoNumero ?? 0)
+      : maxExistente;
+    const siguiente = Math.max(1, base + 1);
     return {
       correlativo: formatearCorrelativoHojaTrabajo(siguiente),
       numeroCorrelativo: siguiente,
     };
   } catch (error) {
     console.error('Error al consultar siguiente correlativo de Hoja de Campo:', error);
-    const siguiente = maxExistente + 1;
+    const siguiente = Math.max(1, maxExistente + 1);
     return {
       correlativo: formatearCorrelativoHojaTrabajo(siguiente),
       numeroCorrelativo: siguiente,
@@ -349,7 +391,8 @@ export async function obtenerSiguienteCorrelativoHojaTrabajo(
 }
 
 export async function crearHojaTrabajoConCorrelativo(
-  hoja: Omit<HojaTrabajo, 'correlativo' | 'numeroCorrelativo'>
+  hoja: Omit<HojaTrabajo, 'correlativo' | 'numeroCorrelativo'>,
+  maxExistenteFallback = 0
 ): Promise<HojaTrabajo> {
   const counterRef = doc(db, '_config', 'hoja_trabajo_correlativo');
   const docId = hoja.id || `ht_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -358,8 +401,10 @@ export async function crearHojaTrabajoConCorrelativo(
   return await runTransaction(db, async (transaction) => {
     const counterSnap = await transaction.get(counterRef);
     const ahora = new Date().toISOString();
-    const ultimoActual = counterSnap.exists() ? Number(counterSnap.data()?.ultimoNumero) || 0 : 0;
-    const siguienteNumero = ultimoActual + 1;
+    const ultimoActual = counterSnap.exists()
+      ? Number(counterSnap.data()?.ultimoNumero ?? 0)
+      : Math.max(0, maxExistenteFallback);
+    const siguienteNumero = Math.max(1, ultimoActual + 1);
     const correlativo = formatearCorrelativoHojaTrabajo(siguienteNumero);
 
     const dataToSave: HojaTrabajo = {
@@ -373,6 +418,102 @@ export async function crearHojaTrabajoConCorrelativo(
     transaction.set(counterRef, { ultimoNumero: siguienteNumero, actualizadoEn: ahora });
     transaction.set(hojaRef, dataToSave, { merge: true });
     return dataToSave;
+  });
+}
+
+export async function retrocederCorrelativoHojaTrabajo(usuario: Usuario): Promise<{
+  correlativoAnterior: string;
+  correlativoNuevo: string;
+  nuevoProximo: number;
+}> {
+  if (!usuario || usuario.rol !== 'admin') {
+    throw new Error('Solo los usuarios con permiso de administrador pueden retroceder el correlativo.');
+  }
+
+  // Leer todos los registros existentes para validar que no existan números intermedios/superiores
+  const hojasSnap = await getDocs(collection(db, COLLECTIONS.HOJAS_TRABAJO));
+  const numerosExistentes: number[] = [];
+  hojasSnap.forEach((docSnap) => {
+    const data = docSnap.data() as Partial<HojaTrabajo>;
+    const num =
+      typeof data.numeroCorrelativo === 'number'
+        ? data.numeroCorrelativo
+        : parseInt(String(data.correlativo || ''), 10);
+    if (!isNaN(num) && num > 0) {
+      numerosExistentes.push(num);
+    }
+  });
+  const maxExistente = numerosExistentes.reduce((max, n) => Math.max(max, n), 0);
+
+  const counterRef = doc(db, '_config', 'hoja_trabajo_correlativo');
+
+  return await runTransaction(db, async (transaction) => {
+    const counterSnap = await transaction.get(counterRef);
+    const ultimoActual = counterSnap.exists()
+      ? Number(counterSnap.data()?.ultimoNumero ?? 0)
+      : maxExistente;
+    const proximoActual = Math.max(1, ultimoActual + 1);
+    const nuevoProximo = proximoActual - 1;
+
+    // Regla 1: No permite poner un número menor a 1
+    if (nuevoProximo < 1) {
+      throw new Error(
+        'No se permite poner un número menor a 1. El correlativo ya está en el mínimo (0001).'
+      );
+    }
+
+    // Regla 2: No permite retroceder si ya existen registros con números intermedios o superiores
+    const conflictivos = numerosExistentes.filter((n) => n > nuevoProximo);
+    if (conflictivos.length > 0) {
+      const maxConflictivo = Math.max(...conflictivos);
+      throw new Error(
+        `No se puede retroceder al correlativo ${formatearCorrelativoHojaTrabajo(nuevoProximo)} porque ya existen registros guardados hasta el número ${formatearCorrelativoHojaTrabajo(maxConflictivo)}.`
+      );
+    }
+
+    const nuevoUltimoNumero = nuevoProximo - 1;
+    const ahoraDate = new Date();
+    const timestamp = ahoraDate.toISOString();
+    const fecha = `${ahoraDate.getFullYear()}-${String(ahoraDate.getMonth() + 1).padStart(2, '0')}-${String(ahoraDate.getDate()).padStart(2, '0')}`;
+    const hora = ahoraDate.toLocaleTimeString('es-GT', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+
+    const correlativoAnterior = formatearCorrelativoHojaTrabajo(proximoActual);
+    const correlativoNuevo = formatearCorrelativoHojaTrabajo(nuevoProximo);
+
+    const histId = `hist_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const histRef = doc(db, COLLECTIONS.CORRELATIVO_HISTORIAL, histId);
+
+    const historialEntry: CorrelativoHistorial = {
+      id: histId,
+      modulo: 'Hoja de Campo',
+      valorAnterior: proximoActual,
+      correlativoAnterior,
+      valorNuevo: nuevoProximo,
+      correlativoNuevo,
+      usuarioNombre: usuario.nombre || usuario.numeroUsuario,
+      usuarioCodigo: usuario.numeroUsuario,
+      usuarioRol: usuario.rol,
+      fecha,
+      hora,
+      creadoEn: timestamp,
+    };
+
+    transaction.set(counterRef, {
+      ultimoNumero: nuevoUltimoNumero,
+      actualizadoEn: timestamp,
+    });
+    transaction.set(histRef, historialEntry);
+
+    return {
+      correlativoAnterior,
+      correlativoNuevo,
+      nuevoProximo,
+    };
   });
 }
 

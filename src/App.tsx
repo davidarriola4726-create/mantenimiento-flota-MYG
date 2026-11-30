@@ -6,6 +6,7 @@ import {
   subscribeRepuestos,
   subscribeUsuarios,
   subscribeHojasTrabajo,
+  subscribeCorrelativoHistorial,
   subscribeHojasCampoHC,
   subscribePagosManoObra,
   subscribeComprasRepuestos,
@@ -18,6 +19,7 @@ import {
   RepuestoCatalogo,
   Usuario,
   HojaTrabajo,
+  CorrelativoHistorial,
   HojaCampoManual,
   PagoManoObra,
   CompraRepuesto,
@@ -60,6 +62,7 @@ export default function App() {
   const [repuestos, setRepuestos] = useState<RepuestoCatalogo[]>([]);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [hojasTrabajo, setHojasTrabajo] = useState<HojaTrabajo[]>([]);
+  const [historialCorrelativo, setHistorialCorrelativo] = useState<CorrelativoHistorial[]>([]);
   const [hojasCampoHC, setHojasCampoHC] = useState<HojaCampoManual[]>([]);
   const [pagosManoObra, setPagosManoObra] = useState<PagoManoObra[]>([]);
   const [comprasRepuestos, setComprasRepuestos] = useState<CompraRepuesto[]>([]);
@@ -178,6 +181,11 @@ export default function App() {
       setHojasTrabajo(data);
     });
 
+    // 6B. Historial inmutable de cambios de correlativo
+    const unsubCorrelativoHist = subscribeCorrelativoHistorial((data) => {
+      setHistorialCorrelativo(data);
+    });
+
     // 7. Hojas de Campo Imprimibles (HC-0001)
     const unsubHojasHC = subscribeHojasCampoHC((data) => {
       setHojasCampoHC(data);
@@ -200,6 +208,7 @@ export default function App() {
       unsubRepuestos();
       unsubUsuarios();
       unsubHojas();
+      unsubCorrelativoHist();
       unsubHojasHC();
       unsubPagosPM();
       unsubComprasPR();
@@ -334,6 +343,7 @@ export default function App() {
         {activeTab === 'hoja_campo' && (
           <HojaTrabajoView
             hojas={hojasTrabajo}
+            historialCorrelativo={historialCorrelativo}
             vehiculos={vehiculos}
             repuestosCatalogo={repuestos}
             currentUser={currentUser}

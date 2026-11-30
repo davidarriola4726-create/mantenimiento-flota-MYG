@@ -164,6 +164,23 @@
         "creadoEn": { "type": "string" },
         "actualizadoEn": { "type": "string" }
       }
+    },
+    "CorrelativoHistorial": {
+      "collection": "correlativo_historial",
+      "fields": {
+        "id": { "type": "string" },
+        "modulo": { "type": "string" },
+        "valorAnterior": { "type": "number" },
+        "correlativoAnterior": { "type": "string" },
+        "valorNuevo": { "type": "number" },
+        "correlativoNuevo": { "type": "string" },
+        "usuarioNombre": { "type": "string" },
+        "usuarioCodigo": { "type": "string" },
+        "usuarioRol": { "type": "string" },
+        "fecha": { "type": "string" },
+        "hora": { "type": "string" },
+        "creadoEn": { "type": "string" }
+      }
     }
   }
 }
